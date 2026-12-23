@@ -150,16 +150,29 @@ RATES_TABLE = os.getenv('FOREX_RATES_TABLE', 'forex_rates_daily')
 INTERMARKET_TABLE = os.getenv('FOREX_INTERMARKET_TABLE', 'forex_intermarket_daily')
 ECON_EVENTS_TABLE = os.getenv('FOREX_ECON_EVENTS_TABLE', 'forex_econ_events')
 
-# FRED series reference for seeding forex_rates_daily (ingestion-side reference).
-# policy rate + 2Y + 10Y per currency where a daily FRED series exists.
+# Series used to seed forex_rates_daily (scripts/seed_forex_rates.py).
+# FRED carries USD/EUR policy rates and US yields daily, and the other 10Y yields
+# as OECD monthly averages published ~2 weeks after month end.
 FRED_API_KEY = os.getenv('FRED_API_KEY', '')
 FRED_RATE_SERIES: Dict[str, Dict[str, str]] = {
     'USD': {'policy_rate': 'DFF',    'yield_2y': 'DGS2',          'yield_10y': 'DGS10'},
-    'EUR': {'policy_rate': 'ECBDFR', 'yield_2y': '',              'yield_10y': 'IRLTLT01EZM156N'},
+    'EUR': {'policy_rate': 'ECBDFR', 'yield_2y': '',              'yield_10y': ''},
     'JPY': {'policy_rate': '',       'yield_2y': '',              'yield_10y': 'IRLTLT01JPM156N'},
     'GBP': {'policy_rate': '',       'yield_2y': '',              'yield_10y': 'IRLTLT01GBM156N'},
     'AUD': {'policy_rate': '',       'yield_2y': '',              'yield_10y': 'IRLTLT01AUM156N'},
     'CAD': {'policy_rate': '',       'yield_2y': '',              'yield_10y': 'IRLTLT01CAM156N'},
     'NZD': {'policy_rate': '',       'yield_2y': '',              'yield_10y': 'IRLTLT01NZM156N'},
     'CHF': {'policy_rate': '',       'yield_2y': '',              'yield_10y': 'IRLTLT01CHM156N'},
+}
+
+# Policy rates FRED has no daily series for: BIS WS_CBPOL reference areas.
+# Free, no key. BIS releases mid-week, so values can lag by up to ~2 weeks.
+BIS_POLICY_AREAS: Dict[str, str] = {
+    'JPY': 'JP', 'GBP': 'GB', 'AUD': 'AU', 'CAD': 'CA', 'NZD': 'NZ', 'CHF': 'CH',
+}
+
+# Euro-area 10Y: ECB daily AAA government spot curve. Replaces FRED/OECD
+# IRLTLT01EZM156N, which stopped at January 2026.
+ECB_YIELD_10Y_SERIES: Dict[str, str] = {
+    'EUR': 'B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y',
 }

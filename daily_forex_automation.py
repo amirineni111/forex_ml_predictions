@@ -163,18 +163,32 @@ class ForexDailyAutomation:
             safe_print(f"[ERROR] Error checking data: {e}")
             return {}
     
-    def get_pair_freshness(self, max_business_days_stale: int = 1) -> dict:
+    # The price load finishes about 20:40 ET. From here on a weekday run must have
+    # that day's close; before it, yesterday's is the newest there can be.
+    CLOSE_LOADED_HOUR = 20
+
+    @classmethod
+    def allowed_staleness(cls, now: datetime = None) -> int:
+        """Business days old the latest close may be for a run at ``now``."""
+        now = now or datetime.now()
+        return 0 if now.weekday() < 5 and now.hour >= cls.CLOSE_LOADED_HOUR else 1
+
+    def get_pair_freshness(self, max_business_days_stale: int = None) -> dict:
         """Per-pair data freshness from forex_hist_data (one round-trip).
 
         Returns {pair: {'latest_date': date|None, 'business_days_stale': int,
         'is_fresh': bool}}. A pair is fresh when its MAX(trading_date) is at
-        most `max_business_days_stale` business days old — so on a Monday,
-        Friday's close still counts as fresh.
+        most `max_business_days_stale` business days old. The default depends on
+        the time of day (see ``allowed_staleness``): a fixed 1 let the evening
+        runs of 2026-10-05 and 2026-12-21, whose price load had not run, predict
+        Tuesday from Friday's close under Monday's date.
 
         This is the gate that prevents the Jun 22-24 failure mode (stale close
         prices silently producing confident, wrong signals) and the USDINR
         case (predictions generated on 50-day-old data).
         """
+        if max_business_days_stale is None:
+            max_business_days_stale = self.allowed_staleness()
         freshness = {}
         try:
             from sqlalchemy import text
@@ -386,7 +400,7 @@ class ForexDailyAutomation:
 
             all_predictions = []
             all_features = []
-            skipped_pairs = []
+            skipped_pairs = self.skipped_pairs = []
 
             for pair in pairs_to_analyze:
                 try:
@@ -677,8 +691,8 @@ class ForexDailyAutomation:
             safe_print(f"[ERROR] Error cleaning up files: {e}")
 
 
-def run_daily_job():
-    """Run the daily automation job."""
+def run_daily_job() -> bool:
+    """Run the daily job. True only if every pair was predicted on fresh data."""
     safe_print("=" * 60)
     safe_print("[INFO] Starting daily forex automation job...")
     safe_print(f"[INFO] Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
@@ -695,10 +709,15 @@ def run_daily_job():
     # Cleanup old files
     automation.cleanup_old_reports()
     
-    if success:
+    skipped = getattr(automation, 'skipped_pairs', [])
+    if success and not skipped:
         safe_print("\n[OK] Daily automation completed successfully")
-    else:
-        safe_print("\n[WARN] Daily automation completed with issues")
+        return True
+    if skipped:
+        safe_print(f"\n[ERROR] {len(skipped)} pair(s) had no usable close and were not "
+                   "predicted. Check the price load into forex_hist_data, then re-run.")
+    safe_print("\n[WARN] Daily automation completed with issues")
+    return False
 
 
 def run_weekly_job():
@@ -734,7 +753,8 @@ def main():
     # Run immediately for testing
     if len(sys.argv) > 1 and sys.argv[1] == '--run-now':
         safe_print("[PROCESSING] Running daily job immediately...")
-        run_daily_job()
+        if not run_daily_job():
+            sys.exit(1)
         
     elif len(sys.argv) > 1 and sys.argv[1] == '--retrain-now':
         safe_print("[PROCESSING] Running weekly retraining immediately...")

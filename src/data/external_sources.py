@@ -176,7 +176,16 @@ class ExternalDataSources:
             wide = df.pivot(index='trading_date', columns='ccy',
                             values=['policy_rate', 'yield_2y', 'yield_10y'])
             wide.columns = [f'{ccy}_{field}' for field, ccy in wide.columns]
-            wide = wide.sort_index().ffill(limit=25)
+            wide = wide.sort_index()
+            # Before forward-filling, name any leg that has stopped updating. This
+            # table once went six months without new non-US yields while the line
+            # below kept printing [OK].
+            for col in wide.columns[wide.notna().any()]:
+                behind = len(wide) - 1 - wide.index.get_loc(wide[col].last_valid_index())
+                if behind > 5:
+                    print(f"[WARN] {table}: {col} has no value for the last {behind} "
+                          f"business days (last {wide[col].last_valid_index().date()})")
+            wide = wide.ffill(limit=25)
 
             print(f"  [OK] Rates from {table}: {len(wide)} rows, "
                   f"{len(wide.columns)} currency-field columns")

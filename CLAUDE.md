@@ -58,7 +58,7 @@ predictions to `forex_ml_predictions`.
 
 ### Daily Schedule (Windows Task Scheduler)
 ```
-6:00 PM ET   FRED rate ingestion      → forex_rates_daily   (scripts/seed_forex_rates.py)
+6:00 PM ET   Rate ingestion (FRED/BIS/ECB) → forex_rates_daily   (scripts/seed_forex_rates.py)
 8:55 PM ET   Daily prediction run     → forex_ml_predictions
 Sunday 10 AM Weekly full retrain      → Updated global model file
 ```
@@ -107,7 +107,7 @@ sqlserver_copilot_forex/
 > | `src/features/advanced_features.py` | ~150 per-pair technical features. **Sorts ascending by `date_time` first** (critical — see §5). |
 > | `src/forex_config.py` | Production training config (`TRAINING_LOOKBACK_DAYS`, `USE_BINARY_DIRECTION`, `INCLUDE_RATES_FEATURES`, `MODEL_VERSION`) + FRED series + table names (+ unused cluster/archetype map) |
 > | `src/data/external_sources.py` | Market-context reads + `get_rates_data()` (wide per-currency frame from `forex_rates_daily`) |
-> | `scripts/seed_forex_rates.py` | FRED ingestion → `forex_rates_daily` |
+> | `scripts/seed_forex_rates.py` | FRED + BIS + ECB ingestion → `forex_rates_daily`; exits 1 (see `logs/rates_ingestion.log`) when a series fails or goes stale |
 > | `scripts/compare_rates_features.py` | A/B gate: trains with/without rates features, saves the walk-forward winner |
 > | `scripts/check_train_serve_parity.py` | Regression guard: asserts train and predict pipelines produce identical model features |
 > | `scripts/audit_live_performance.py` | Live accuracy audit from `forex_ml_predictions`: BUY edge vs always-long base rate, confidence-bucket inversion, signal mix. Enforces the §5 scoring rules |
@@ -365,7 +365,7 @@ restore ingestion and remove it from `EXCLUDED_PAIRS`.
 | `forex_hist_data` | Historical OHLCV + daily changes + moving averages |
 | `forex_master` | Currency pair master list |
 | `market_context_daily` | VIX/DXY/S&P/NASDAQ/US10Y market context |
-| `forex_rates_daily` ⭐ | Per-currency policy rate + 2Y/10Y yields (FRED). Seeded by `scripts/seed_forex_rates.py`; **read by the model** via `ExternalDataSources.get_rates_data()` since 2026-07-04. |
+| `forex_rates_daily` ⭐ | Per-currency policy rate + 2Y/10Y yields (FRED/BIS/ECB). Each row holds what was *published* by that day; `*_obs_date` columns show which observation it carries. Non-US 10Y and all non-USD/EUR policy rates were missing from 2026-06-22 until the December 2026 fix. Seeded by `scripts/seed_forex_rates.py`; **read by the model** via `ExternalDataSources.get_rates_data()` since 2026-07-04. |
 | `forex_intermarket_daily` | Gold/oil/copper, commodity & EM-FX indices, risk-on (optional; yfinance fallback) |
 | `forex_econ_events` | Central-bank/CPI/NFP/GDP event flags per currency (optional) |
 
